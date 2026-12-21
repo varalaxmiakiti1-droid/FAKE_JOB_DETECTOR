@@ -7,7 +7,6 @@ from typing import Any, Dict
 from agents.state import JobState
 from utils.helpers import safe_node
 
-
 logger = logging.getLogger(__name__)
 
 
@@ -26,39 +25,31 @@ def fraud_detection_agent(
 ) -> Dict[str, Any]:
     """Detect possible warning signs in job postings."""
 
-    job = state.get("job", {})
+    job = state.get("job") or {}
 
     if not isinstance(job, dict):
         job = {}
 
     description = str(
-        job.get("job_description", "")
+        job.get("job_description")
+        or job.get("description")
+        or ""
     ).lower()
 
-    salary = str(
-        job.get("salary", "")
-    ).lower()
-
-    email = str(
-        job.get("company_email", "")
-    ).lower()
-
-    website = str(
-        job.get("website", "")
-    ).lower()
+    salary = str(job.get("salary") or "").lower()
+    email = str(job.get("company_email") or "").lower()
+    website = str(job.get("website") or "").lower()
 
     indicators = []
     detected = set()
 
     def add_indicator(
-        severity,
-        title,
-        explanation,
-        evidence,
-        category
-    ):
-        """Add an indicator without duplicates."""
-
+        severity: str,
+        title: str,
+        explanation: str,
+        evidence: str,
+        category: str
+    ) -> None:
         key = (title, evidence)
 
         if key in detected:
@@ -94,8 +85,7 @@ def fraud_detection_agent(
                 "Critical",
                 "Possible payment request",
                 "The job description mentions a payment-related "
-                "requirement. Legitimate hiring processes should "
-                "be independently checked before making payments.",
+                "requirement. Verify the employer independently.",
                 phrase,
                 "Payment"
             )
@@ -115,7 +105,7 @@ def fraud_detection_agent(
             add_indicator(
                 "High",
                 "Unrealistic job promise",
-                "The posting contains a strong employment promise "
+                "The posting contains an employment promise "
                 "that should be independently verified.",
                 phrase,
                 "Job promise"
@@ -136,8 +126,8 @@ def fraud_detection_agent(
             add_indicator(
                 "Medium",
                 "Urgency or pressure language",
-                "The posting uses urgency language that may pressure "
-                "applicants into making quick decisions.",
+                "The posting uses urgency language that may "
+                "pressure applicants.",
                 phrase,
                 "Urgency"
             )
@@ -157,9 +147,8 @@ def fraud_detection_agent(
             add_indicator(
                 "Critical",
                 "Sensitive information request",
-                "The posting appears to request sensitive personal "
-                "or financial information. Verify the request "
-                "through an independent official channel.",
+                "The posting appears to request sensitive "
+                "personal or financial information.",
                 phrase,
                 "Personal information"
             )
@@ -178,23 +167,24 @@ def fraud_detection_agent(
                 "Medium",
                 "Messaging-app recruitment",
                 "The posting directs applicants to a messaging "
-                "application. Independently verify the recruiter.",
+                "application. Verify the recruiter independently.",
                 phrase,
                 "Communication"
             )
 
     # 6. Personal email provider
-    personal_domains = [
+    personal_domains = {
         "gmail.com",
         "yahoo.com",
         "outlook.com",
         "hotmail.com",
         "proton.me",
-        "protonmail.com"
-    ]
+        "protonmail.com",
+        "icloud.com"
+    }
 
     email_domain = (
-        email.rsplit("@", 1)[-1]
+        email.rsplit("@", 1)[-1].strip()
         if "@" in email else ""
     )
 
@@ -246,16 +236,11 @@ def fraud_detection_agent(
         for item in indicators
     ):
         risk_level = "High"
-
     elif any(
         item["severity"] == "Medium"
         for item in indicators
     ):
         risk_level = "Medium"
-
-    elif indicators:
-        risk_level = "Low"
-
     else:
         risk_level = "Low"
 
@@ -270,6 +255,4 @@ def fraud_detection_agent(
         len(indicators)
     )
 
-    return {
-        "fraud_result": result
-    }
+    return {"fraud_result": result}
