@@ -8,7 +8,6 @@ from agents.state import JobState
 from utils.helpers import safe_node
 from utils.validators import validate_job_form
 
-
 logger = logging.getLogger(__name__)
 
 
@@ -32,6 +31,14 @@ def extraction_agent(state: JobState) -> Dict[str, Any]:
             ]
         }
 
+    # Accept either description or job_description.
+    raw_input = dict(raw_input)
+
+    if not raw_input.get("job_description"):
+        raw_input["job_description"] = raw_input.get(
+            "description", ""
+        )
+
     cleaned, errors = validate_job_form(raw_input)
 
     if errors:
@@ -44,6 +51,16 @@ def extraction_agent(state: JobState) -> Dict[str, Any]:
             "fatal_error": "Invalid job details provided.",
             "errors": list(errors.values())
         }
+
+    # Normalize description field for other agents.
+    description = (
+        cleaned.get("job_description")
+        or cleaned.get("description")
+        or ""
+    )
+
+    cleaned["job_description"] = description
+    cleaned["description"] = description
 
     required_fields = [
         "company_name",
@@ -61,9 +78,7 @@ def extraction_agent(state: JobState) -> Dict[str, Any]:
 
     if missing_fields:
         return {
-            "fatal_error": (
-                "Some required job details are missing."
-            ),
+            "fatal_error": "Some required job details are missing.",
             "errors": [
                 f"Missing required field: {field}"
                 for field in missing_fields
