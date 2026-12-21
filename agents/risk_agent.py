@@ -65,7 +65,7 @@ def risk_assessment_agent(state: JobState) -> Dict[str, Any]:
     # 3. Machine learning prediction
     prediction = ml.get("prediction", "Unavailable")
 
-    if ml.get("available") is False:
+    if not ml.get("available", False):
         reasons.append(
             "ML model is unavailable; assessment uses other signals."
         )
@@ -81,7 +81,6 @@ def risk_assessment_agent(state: JobState) -> Dict[str, Any]:
             )
 
     elif isinstance(prediction, str):
-
         prediction = prediction.strip().lower()
 
         if prediction in ("fake", "fraudulent"):
@@ -105,16 +104,14 @@ def risk_assessment_agent(state: JobState) -> Dict[str, Any]:
             "ML prediction is unavailable or inconclusive."
         )
 
-    # 4. Keep risk score between 0 and 100
+    # 4. Keep score between 0 and 100
     score = round(max(0.0, min(score, 100.0)), 2)
 
     # 5. Determine risk level
     if score >= config.RISK_HIGH_MIN:
         level = "High"
-
     elif score >= config.RISK_MEDIUM_MIN:
         level = "Medium"
-
     else:
         level = "Low"
 
