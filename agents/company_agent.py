@@ -9,9 +9,7 @@ from agents.state import JobState
 from utils.helpers import safe_node
 from utils.validators import is_valid_email, normalize_url
 
-
 logger = logging.getLogger(__name__)
-
 
 FREE_EMAIL_PROVIDERS = {
     "gmail.com",
@@ -42,19 +40,11 @@ def company_verification_agent(
 ) -> Dict[str, Any]:
     """Evaluate basic company website and email signals."""
 
-    job = state.get("job", {})
+    job = state.get("job") or {}
 
-    company_name = str(
-        job.get("company_name", "")
-    ).strip()
-
-    website = str(
-        job.get("website", "")
-    ).strip()
-
-    email = str(
-        job.get("company_email", "")
-    ).strip()
+    company_name = str(job.get("company_name") or "").strip()
+    website = str(job.get("website") or "").strip()
+    email = str(job.get("company_email") or "").strip()
 
     checks = []
     warnings = []
@@ -62,20 +52,18 @@ def company_verification_agent(
     website_domain = ""
     email_domain = ""
 
-    # Company name check
     if company_name:
         checks.append("Company name was provided.")
     else:
         warnings.append("Company name is missing.")
 
-    # Website checks
-    normalized_website = normalize_url(website)
+    # Website validation
+    normalized_website = normalize_url(website) if website else ""
 
     if website:
         if normalized_website:
             try:
                 parsed = urlparse(normalized_website)
-
                 website_domain = (
                     parsed.hostname or ""
                 ).lower().removeprefix("www.")
@@ -89,7 +77,7 @@ def company_verification_agent(
                         "Company website domain is invalid."
                     )
 
-            except ValueError:
+            except (ValueError, AttributeError):
                 warnings.append(
                     "Company website could not be parsed."
                 )
@@ -102,16 +90,12 @@ def company_verification_agent(
             "Company website was not provided."
         )
 
-    # Email checks
+    # Email validation
     if email:
         if is_valid_email(email):
-            email_domain = email.rsplit(
-                "@", 1
-            )[-1].lower()
+            email_domain = email.rsplit("@", 1)[-1].lower()
 
-            checks.append(
-                "Company email format is valid."
-            )
+            checks.append("Company email format is valid.")
 
             if email_domain in FREE_EMAIL_PROVIDERS:
                 warnings.append(
@@ -127,7 +111,6 @@ def company_verification_agent(
                     warnings.append(
                         "Email domain does not match website domain."
                     )
-
         else:
             warnings.append(
                 "Company email format is invalid."
@@ -137,7 +120,6 @@ def company_verification_agent(
             "Company email was not provided."
         )
 
-    # Final result
     result = {
         "company_name": company_name,
         "website_provided": bool(website),
@@ -162,6 +144,4 @@ def company_verification_agent(
         company_name
     )
 
-    return {
-        "company_result": result
-    }
+    return {"company_result": result}
