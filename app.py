@@ -1,6 +1,8 @@
 
 """Fake Job Offer Detector - Streamlit entry point."""
 
+import logging
+
 import streamlit as st
 import config
 
@@ -12,7 +14,7 @@ from auth.authentication import (
 
 from database.db import init_db
 
-# Explicit page imports to avoid package import errors
+# Page imports
 from pages.home import render as home_render
 from pages.login import render as login_render
 from pages.register import render as register_render
@@ -37,17 +39,21 @@ st.set_page_config(
 
 setup_logging()
 
+logger = logging.getLogger(__name__)
+
 CSS = """
 <style>
 .block-container {
     padding-top: 2rem;
     max-width: 1200px;
 }
+
 [data-testid="stMetric"] {
     background: rgba(75,107,251,0.07);
     border-radius: 12px;
     padding: 12px 16px;
 }
+
 [data-testid="stSidebar"] {
     border-right: 1px solid rgba(128,128,128,0.2);
 }
@@ -61,167 +67,171 @@ CSS = """
 
 def main():
 
-    # Initialize database
-    init_db()
-    ensure_default_admin()
+    try:
+        # Initialize database
+        init_db()
+        ensure_default_admin()
 
-    st.markdown(CSS, unsafe_allow_html=True)
+        st.markdown(CSS, unsafe_allow_html=True)
 
-    user = current_user()
+        user = current_user()
 
-    # --------------------------------------------------
-    # PAGE DEFINITIONS
-    # --------------------------------------------------
+        # ------------------------------------------
+        # PAGE DEFINITIONS
+        # ------------------------------------------
 
-    pages = {
-        "home": st.Page(
-            home_render,
-            title="Home",
-            icon="🏠",
-            url_path="home",
-            default=True
-        ),
+        pages = {
+            "home": st.Page(
+                home_render,
+                title="Home",
+                icon="🏠",
+                url_path="home",
+                default=True
+            ),
 
-        "login": st.Page(
-            login_render,
-            title="Login",
-            icon="🔐",
-            url_path="login"
-        ),
+            "login": st.Page(
+                login_render,
+                title="Login",
+                icon="🔐",
+                url_path="login"
+            ),
 
-        "register": st.Page(
-            register_render,
-            title="Register",
-            icon="📝",
-            url_path="register"
-        ),
+            "register": st.Page(
+                register_render,
+                title="Register",
+                icon="📝",
+                url_path="register"
+            ),
 
-        "analysis": st.Page(
-            analysis_render,
-            title="Analyze Job",
-            icon="🔍",
-            url_path="analyze"
-        ),
+            "analysis": st.Page(
+                analysis_render,
+                title="Analyze Job",
+                icon="🔍",
+                url_path="analyze"
+            ),
 
-        "results": st.Page(
-            results_render,
-            title="Results",
-            icon="📋",
-            url_path="results"
-        ),
+            "results": st.Page(
+                results_render,
+                title="Results",
+                icon="📋",
+                url_path="results"
+            ),
 
-        "history": st.Page(
-            history_render,
-            title="History",
-            icon="🕑",
-            url_path="history"
-        ),
+            "history": st.Page(
+                history_render,
+                title="History",
+                icon="🕑",
+                url_path="history"
+            ),
 
-        "reports": st.Page(
-            reports_render,
-            title="Report a Job",
-            icon="🚩",
-            url_path="report"
-        ),
+            "reports": st.Page(
+                reports_render,
+                title="Report a Job",
+                icon="🚩",
+                url_path="report"
+            ),
 
-        "admin": st.Page(
-            admin_render,
-            title="Admin Dashboard",
-            icon="🛠️",
-            url_path="admin"
-        )
-    }
-
-    # --------------------------------------------------
-    # NAVIGATION
-    # --------------------------------------------------
-
-    if not user:
-
-        navigation = {
-            "Welcome": [
-                pages["home"],
-                pages["login"],
-                pages["register"]
-            ]
-        }
-
-        available = {
-            key: pages[key]
-            for key in ("home", "login", "register")
-        }
-
-    else:
-
-        navigation = {
-            "Main": [
-                pages["home"],
-                pages["analysis"],
-                pages["results"],
-                pages["history"],
-                pages["reports"]
-            ]
-        }
-
-        available = {
-            key: pages[key]
-            for key in (
-                "home",
-                "analysis",
-                "results",
-                "history",
-                "reports"
+            "admin": st.Page(
+                admin_render,
+                title="Admin Dashboard",
+                icon="🛠️",
+                url_path="admin"
             )
         }
 
-        if user.get("role") == "admin":
+        # ------------------------------------------
+        # NAVIGATION
+        # ------------------------------------------
 
-            navigation["Admin"] = [
-                pages["admin"]
-            ]
+        if not user:
 
-            available["admin"] = pages["admin"]
+            navigation = {
+                "Welcome": [
+                    pages["home"],
+                    pages["login"],
+                    pages["register"]
+                ]
+            }
 
-    # --------------------------------------------------
-    # SIDEBAR
-    # --------------------------------------------------
+            available = {
+                key: pages[key]
+                for key in ("home", "login", "register")
+            }
 
-    with st.sidebar:
+        else:
 
-        st.markdown(
-            f"### 🛡️ {config.APP_NAME}"
-        )
+            navigation = {
+                "Main": [
+                    pages["home"],
+                    pages["analysis"],
+                    pages["results"],
+                    pages["history"],
+                    pages["reports"]
+                ]
+            }
 
-        if user:
+            available = {
+                key: pages[key]
+                for key in (
+                    "home",
+                    "analysis",
+                    "results",
+                    "history",
+                    "reports"
+                )
+            }
 
-            st.caption(
-                f"Signed in as {user['name']} "
-                f"({user['role']})"
+            if user.get("role") == "admin":
+
+                navigation["Admin"] = [
+                    pages["admin"]
+                ]
+
+                available["admin"] = pages["admin"]
+
+        # ------------------------------------------
+        # SIDEBAR
+        # ------------------------------------------
+
+        with st.sidebar:
+
+            st.markdown(
+                f"### 🛡️ {config.APP_NAME}"
             )
 
-            if st.button("Log out"):
+            if user:
 
-                logout()
-                st.rerun()
+                st.caption(
+                    f"Signed in as {user['name']} "
+                    f"({user['role']})"
+                )
 
-    # --------------------------------------------------
-    # RUN NAVIGATION
-    # --------------------------------------------------
+                if st.button("Log out"):
+                    logout()
+                    st.rerun()
 
-    page = st.navigation(navigation)
+        # ------------------------------------------
+        # RUN NAVIGATION
+        # ------------------------------------------
 
-    target = st.session_state.pop(
-        "_goto",
-        None
-    )
+        page = st.navigation(navigation)
 
-    if target in available:
-
-        st.switch_page(
-            available[target]
+        target = st.session_state.pop(
+            "_goto",
+            None
         )
 
-    page.run()
+        if target in available:
+            st.switch_page(available[target])
+
+        page.run()
+
+    except Exception:
+        logger.exception("Application startup failed")
+        st.error(
+            "Application encountered an error. "
+            "Please check the application logs."
+        )
 
 
 # --------------------------------------------------
