@@ -36,7 +36,6 @@ def route_after_decision(state: JobState) -> str:
 
 
 def save_results(state: JobState) -> Dict[str, Any]:
-
     report = dict(state.get("report") or {})
 
     if not report:
@@ -83,7 +82,6 @@ def save_results(state: JobState) -> Dict[str, Any]:
 
 
 def build_graph():
-
     graph = StateGraph(JobState)
 
     graph.add_node("extract", extraction_agent)
@@ -122,7 +120,6 @@ def build_graph():
 
 
 def get_graph():
-
     global _compiled
 
     if _compiled is None:
@@ -137,9 +134,39 @@ def run_analysis(
 ) -> Dict[str, Any]:
 
     try:
+        if not isinstance(form_data, dict):
+            return {"error": "Invalid job details provided."}
+
+        # Support both form field names.
+        description = (
+            form_data.get("job_description")
+            or form_data.get("description")
+            or ""
+        )
+
+        normalized_data = dict(form_data)
+        normalized_data["job_description"] = description
+        normalized_data["description"] = description
+
+        required_fields = [
+            "company_name",
+            "job_title",
+            "job_description",
+            "location",
+            "employment_type"
+        ]
+
+        for field in required_fields:
+            value = normalized_data.get(field)
+
+            if not isinstance(value, str) or not value.strip():
+                return {
+                    "error": f"Missing required field: {field.replace('_', ' ')}."
+                }
+
         initial_state = {
             "user_id": user_id,
-            "raw_input": form_data,
+            "raw_input": normalized_data,
             "errors": []
         }
 
