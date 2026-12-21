@@ -39,11 +39,14 @@ def route_after_decision(state: JobState) -> str:
 @safe_node("Save Results", lambda exc: {})
 def save_results(state: JobState) -> Dict[str, Any]:
 
-    report = dict(state["report"])
+    report = dict(state.get("report", {}))
+
+    if not report:
+        return {"errors": ["No report available to save."]}
 
     verification = {
-        "company": state.get("company_result"),
-        "ml_available": report["ml"].get("available"),
+        "company": state.get("company_result", {}),
+        "ml_available": report.get("ml", {}).get("available", False),
         "errors": state.get("errors", [])
     }
 
@@ -55,31 +58,30 @@ def save_results(state: JobState) -> Dict[str, Any]:
             verification
         )
 
+        report.update({
+            "job_id": job_id,
+            "result_id": result_id,
+            "saved": True
+        })
+
+        return {
+            "report": report,
+            "job_id": job_id,
+            "result_id": result_id
+        }
+
     except Exception:
         logger.exception("Could not save analysis")
 
-        report["errors"] = report.get("errors", []) + [
-            "Result could not be saved to your history."
-        ]
-
         report["saved"] = False
+        report.setdefault("errors", []).append(
+            "Result could not be saved to your history."
+        )
 
         return {
             "report": report,
             "errors": ["Save Results step failed: database error"]
         }
-
-    report.update({
-        "job_id": job_id,
-        "result_id": result_id,
-        "saved": True
-    })
-
-    return {
-        "report": report,
-        "job_id": job_id,
-        "result_id": result_id
-    }
 
 
 def build_graph():
