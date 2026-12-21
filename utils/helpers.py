@@ -6,3 +6,10 @@ def setup_logging():
         level=logging.INFO,
         format="%(asctime)s - %(levelname)s - %(message)s"
     )
+SEVERITY_ICON = {
+    "Critical": "🔴",
+    "High": "🟠",
+    "Medium": "🟡",
+    "Low": "🟢",
+    "Unknown": "⚪"
+}
