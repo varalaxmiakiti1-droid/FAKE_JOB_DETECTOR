@@ -17,12 +17,17 @@ from agents.state import JobState
 from database import db
 from utils.helpers import safe_node
 
+
 logger = logging.getLogger(__name__)
 
 _compiled = None
 
 
-def route_after_extraction(state: JobState) -> Union[str, List[str]]:
+def route_after_extraction(
+    state: JobState
+) -> Union[str, List[str]]:
+    """Route extracted job data to parallel analysis agents."""
+
     if state.get("fatal_error") or not state.get("job"):
         return END
 
@@ -30,23 +35,29 @@ def route_after_extraction(state: JobState) -> Union[str, List[str]]:
 
 
 def route_after_decision(state: JobState) -> str:
+    """Decide whether results should be saved."""
+
     if state.get("report") and not state.get("fatal_error"):
         return "save_results"
 
     return END
 
 
-@safe_node("Save Results", lambda exc: {})
 def save_results(state: JobState) -> Dict[str, Any]:
+    """Save analysis results into the database."""
 
-    report = dict(state.get("report", {}))
+    report = dict(state.get("report") or {})
 
     if not report:
-        return {"errors": ["No report available to save."]}
+        return {
+            "errors": ["No report available to save."]
+        }
 
     verification = {
         "company": state.get("company_result", {}),
-        "ml_available": report.get("ml", {}).get("available", False),
+        "ml_available": report.get("ml", {}).get(
+            "available", False
+        ),
         "errors": state.get("errors", [])
     }
 
@@ -80,38 +91,82 @@ def save_results(state: JobState) -> Dict[str, Any]:
 
         return {
             "report": report,
-            "errors": ["Save Results step failed: database error"]
+            "errors": [
+                "Save Results step failed: database error"
+            ]
         }
 
 
 def build_graph():
+    """Build and compile the LangGraph workflow."""
 
     graph = StateGraph(JobState)
 
+    # Register agents
     graph.add_node("extract", extraction_agent)
-    graph.add_node("ml_prediction", ml_prediction_agent)
-    graph.add_node("company_verification", company_verification_agent)
-    graph.add_node("fraud_detection", fraud_detection_agent)
-    graph.add_node("risk_assessment", risk_assessment_agent)
-    graph.add_node("final_decision", final_decision_agent)
-    graph.add_node("save_results", save_results)
 
+    graph.add_node(
+        "ml_prediction",
+        ml_prediction_agent
+    )
+
+    graph.add_node(
+        "company_verification",
+        company_verification_agent
+    )
+
+    graph.add_node(
+        "fraud_detection",
+        fraud_detection_agent
+    )
+
+    graph.add_node(
+        "risk_assessment",
+        risk_assessment_agent
+    )
+
+    graph.add_node(
+        "final_decision",
+        final_decision_agent
+    )
+
+    graph.add_node(
+        "save_results",
+        save_results
+    )
+
+    # Workflow start
     graph.add_edge(START, "extract")
 
+    # Parallel analysis
     graph.add_conditional_edges(
         "extract",
         route_after_extraction,
-        ["ml_prediction", "company_verification", END]
+        [
+            "ml_prediction",
+            "company_verification",
+            END
+        ]
     )
 
+    # Join parallel agents
     graph.add_edge(
         ["ml_prediction", "company_verification"],
         "fraud_detection"
     )
 
-    graph.add_edge("fraud_detection", "risk_assessment")
-    graph.add_edge("risk_assessment", "final_decision")
+    # Sequential processing
+    graph.add_edge(
+        "fraud_detection",
+        "risk_assessment"
+    )
 
+    graph.add_edge(
+        "risk_assessment",
+        "final_decision"
+    )
+
+    # Save final results
     graph.add_conditional_edges(
         "final_decision",
         route_after_decision,
@@ -124,6 +179,7 @@ def build_graph():
 
 
 def get_graph():
+    """Return compiled graph."""
 
     global _compiled
 
@@ -137,18 +193,37 @@ def run_analysis(
     user_id: int,
     form_data: Dict[str, Any]
 ) -> Dict[str, Any]:
+    """Execute workflow and return the final report."""
 
     try:
-        return get_graph().invoke({
+        initial_state = {
             "user_id": user_id,
             "raw_input": form_data,
             "errors": []
-        })
+        }
+
+        result = get_graph().invoke(initial_state)
+
+        if result.get("fatal_error"):
+            return {
+                "error": result["fatal_error"]
+            }
+
+        report = result.get("report")
+
+        if not report:
+            return {
+                "error": "Analysis did not produce a report."
+            }
+
+        return report
 
     except Exception:
         logger.exception("Workflow crashed")
 
         return {
-            "fatal_error": "The analysis could not be completed. Please try again.",
-            "errors": []
+            "error": (
+                "The analysis could not be completed. "
+                "Please try again."
+            )
         }
