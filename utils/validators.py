@@ -1,5 +1,5 @@
 
-"""Input validation helpers for Fake Job Detector."""
+"""Input validation and sanitization helpers."""
 
 import re
 from urllib.parse import urlparse
@@ -16,38 +16,66 @@ EMPLOYMENT_TYPES = [
 ]
 
 
+def clean_text(value, max_length=5000):
+    """Remove unsafe control characters and limit text length."""
+    if not isinstance(value, str):
+        return ""
+    value = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", value)
+    return value.strip()[:max_length]
+
+
+def normalize_url(url):
+    """Validate and normalize a website URL."""
+    if not url:
+        return ""
+
+    url = clean_text(url, 300)
+
+    if not url:
+        return ""
+
+    if not url.startswith(("http://", "https://")):
+        url = "https://" + url
+
+    try:
+        parsed = urlparse(url)
+
+        if (
+            parsed.scheme not in ("http", "https")
+            or not parsed.hostname
+            or "." not in parsed.hostname
+            or any(char.isspace() for char in url)
+        ):
+            return ""
+
+        return url
+    except ValueError:
+        return ""
+
+
 def is_valid_email(email):
     if not email:
         return False
 
-    pattern = r'^[\w\.-]+@[\w\.-]+\.\w+$'
-    return bool(re.match(pattern, email.strip()))
+    pattern = r"^[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}$"
+    return bool(re.fullmatch(pattern, email.strip()))
 
 
 def validate_name(name):
-    if not name or not name.strip():
-        return False
-
-    return len(name.strip()) >= 2
+    return bool(name and len(name.strip()) >= 2)
 
 
 def validate_password(password):
-    if not password:
-        return False
-
-    return len(password) >= 8
+    return bool(password and len(password) >= 8)
 
 
 def validate_job_form(data):
-    """Validate and clean submitted job details."""
+    if not isinstance(data, dict):
+        return {}, {"form": "Invalid job form data."}
 
     cleaned = {}
     errors = {}
 
-    if not isinstance(data, dict):
-        return {}, {"form": "Invalid job form data."}
-
-    # Required text fields
     required_fields = {
         "company_name": "Company name",
         "job_title": "Job title",
@@ -57,25 +85,15 @@ def validate_job_form(data):
     }
 
     for field, label in required_fields.items():
-        value = str(data.get(field, "") or "").strip()
+        value = clean_text(data.get(field, ""), 10000)
+        cleaned[field] = value
 
         if not value:
             errors[field] = f"{label} is required."
 
-        cleaned[field] = value
+    for field in ["salary", "experience", "website", "company_email"]:
+        cleaned[field] = clean_text(data.get(field, ""), 500)
 
-    # Optional fields
-    optional_fields = [
-        "salary",
-        "experience",
-        "website",
-        "company_email"
-    ]
-
-    for field in optional_fields:
-        cleaned[field] = str(data.get(field, "") or "").strip()
-
-    # Length checks
     if len(cleaned["company_name"]) > 120:
         errors["company_name"] = "Company name is too long."
 
@@ -85,33 +103,13 @@ def validate_job_form(data):
     if len(cleaned["job_description"]) > 10000:
         errors["job_description"] = "Job description is too long."
 
-    # Employment type
-    if cleaned["employment_type"] and (
-        cleaned["employment_type"] not in EMPLOYMENT_TYPES
-    ):
-        errors["employment_type"] = "Select a valid employment type."
+    if cleaned["employment_type"] not in EMPLOYMENT_TYPES:
+        errors["employment_type"] = "Invalid employment type."
 
-    # Website validation
-    website = cleaned["website"]
+    if cleaned["website"] and not normalize_url(cleaned["website"]):
+        errors["website"] = "Invalid website URL."
 
-    if website:
-        try:
-            parsed = urlparse(website)
-
-            if (
-                parsed.scheme not in ("http", "https")
-                or not parsed.hostname
-                or "." not in parsed.hostname
-            ):
-                errors["website"] = "Enter a valid company website URL."
-
-        except ValueError:
-            errors["website"] = "Enter a valid company website URL."
-
-    # Company email validation
-    email = cleaned["company_email"]
-
-    if email and not is_valid_email(email):
-        errors["company_email"] = "Enter a valid company email address."
+    if cleaned["company_email"] and not is_valid_email(cleaned["company_email"]):
+        errors["company_email"] = "Invalid company email."
 
     return cleaned, errors
