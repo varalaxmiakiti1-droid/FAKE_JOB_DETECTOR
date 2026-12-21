@@ -11,7 +11,7 @@ import streamlit as st
 import config
 from auth.authentication import require_admin
 from database import db
-from ml.predict import is_model_available
+from predict import is_model_available
 from pages.results import render_report
 
 logger = logging.getLogger(__name__)
@@ -24,7 +24,6 @@ COLORS = {
 
 
 def overview():
-
     st.header("Dashboard Overview")
 
     try:
@@ -32,21 +31,9 @@ def overview():
 
         columns = st.columns(4)
 
-        columns[0].metric(
-            "Registered Users",
-            stats.get("users", 0)
-        )
-
-        columns[1].metric(
-            "Jobs Analysed",
-            stats.get("analyzed", 0)
-        )
-
-        columns[2].metric(
-            "User Reports",
-            stats.get("reports", 0)
-        )
-
+        columns[0].metric("Registered Users", stats.get("users", 0))
+        columns[1].metric("Jobs Analysed", stats.get("analyzed", 0))
+        columns[2].metric("User Reports", stats.get("reports", 0))
         columns[3].metric(
             "ML Model",
             "Loaded" if is_model_available() else "Not trained"
@@ -119,7 +106,6 @@ def overview():
 
 
 def reports():
-
     st.header("User Reports")
 
     try:
@@ -158,7 +144,6 @@ def reports():
         st.write("Reason:", report.get("report_reason", ""))
 
         with st.form("review_report_form"):
-
             new_status = st.selectbox(
                 "New Status",
                 config.REPORT_STATUSES
@@ -166,12 +151,9 @@ def reports():
 
             note = st.text_area("Admin Note")
 
-            submitted = st.form_submit_button(
-                "Update Report"
-            )
+            submitted = st.form_submit_button("Update Report")
 
             if submitted:
-
                 if db.update_report(
                     report_id,
                     new_status,
@@ -183,12 +165,8 @@ def reports():
                     st.error("Could not update report.")
 
         if report.get("result_id"):
-
             with st.expander("View Job Analysis"):
-
-                result = db.get_detection(
-                    report["result_id"]
-                )
+                result = db.get_detection(report["result_id"])
 
                 if result:
                     render_report(result)
@@ -199,7 +177,6 @@ def reports():
 
 
 def users():
-
     st.header("User Management")
 
     try:
@@ -223,9 +200,7 @@ def users():
             st.warning("Admin session not found.")
             return
 
-        other_users = df[
-            df["id"] != admin["id"]
-        ]
+        other_users = df[df["id"] != admin["id"]]
 
         if other_users.empty:
             st.info("No other users available.")
@@ -234,7 +209,6 @@ def users():
         st.subheader("Change User Role")
 
         with st.form("change_role_form"):
-
             selected_id = st.selectbox(
                 "Select User",
                 other_users["id"].tolist()
@@ -245,26 +219,23 @@ def users():
                 ["user", "admin"]
             )
 
-            submitted = st.form_submit_button(
-                "Update Role"
-            )
+            submitted = st.form_submit_button("Update Role")
 
             if submitted:
+                selected_user = other_users[
+                    other_users["id"] == selected_id
+                ]
+
+                current_role = selected_user.iloc[0]["role"]
 
                 if (
                     selected_role == "user"
+                    and current_role == "admin"
                     and db.count_admins() <= 1
-                    and other_users.loc[
-                        other_users["id"] == selected_id,
-                        "role"
-                    ].iloc[0] == "admin"
                 ):
                     st.error("Cannot remove the last admin.")
 
-                elif db.set_user_role(
-                    selected_id,
-                    selected_role
-                ):
+                elif db.set_user_role(selected_id, selected_role):
                     st.success("Role updated.")
                     st.rerun()
 
@@ -277,16 +248,12 @@ def users():
 
 
 def model_info():
-
     st.header("ML Model Information")
 
     try:
         if config.METRICS_PATH.exists():
-
             metadata = json.loads(
-                config.METRICS_PATH.read_text(
-                    encoding="utf-8"
-                )
+                config.METRICS_PATH.read_text(encoding="utf-8")
             )
 
             st.write(
@@ -300,11 +267,9 @@ def model_info():
             )
 
             if metadata.get("results"):
-
                 model_results = []
 
                 for name, values in metadata["results"].items():
-
                     model_results.append({
                         "Model": name,
                         **{
@@ -323,9 +288,7 @@ def model_info():
             st.success("Model information loaded.")
 
         else:
-            st.warning(
-                "No trained model information found."
-            )
+            st.warning("No trained model information found.")
 
     except Exception:
         logger.exception("Model information failed")
@@ -333,7 +296,6 @@ def model_info():
 
 
 def render():
-
     admin = require_admin()
 
     if not admin:
