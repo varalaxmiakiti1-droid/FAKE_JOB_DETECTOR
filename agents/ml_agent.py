@@ -7,65 +7,122 @@ from typing import Any, Dict
 from agents.state import JobState
 from utils.helpers import safe_node
 
+
 logger = logging.getLogger(__name__)
 
 
-@safe_node("ML Prediction", lambda exc: {
-    "ml_result": {
-        "available": False,
-        "prediction": "Unavailable",
-        "confidence": None
+def unavailable_result() -> Dict[str, Any]:
+    """Return a standard result when ML prediction is unavailable."""
+
+    return {
+        "ml_result": {
+            "available": False,
+            "prediction": "Unavailable",
+            "confidence": None,
+            "label": "Unavailable",
+            "message": "Machine learning model is unavailable."
+        }
     }
-})
-def ml_prediction_agent(state: JobState) -> Dict[str, Any]:
+
+
+@safe_node(
+    "ML Prediction",
+    lambda exc: unavailable_result()
+)
+def ml_prediction_agent(
+    state: JobState
+) -> Dict[str, Any]:
+    """Predict whether a job posting contains fake-job signals."""
 
     job = state.get("job", {})
+
+    if not isinstance(job, dict) or not job:
+        logger.warning("No valid job data received by ML agent.")
+        return unavailable_result()
 
     try:
         from ml.predict import predict_job
 
         result = predict_job(job)
 
-        # Support both string predictions and structured model results.
+        if result is None:
+            raise ValueError(
+                "ML model returned an empty prediction."
+            )
+
+        # Handle structured prediction results
         if isinstance(result, dict):
+
             prediction = result.get(
                 "prediction",
                 result.get("label", "Unavailable")
             )
+
             confidence = result.get("confidence")
+
+            model_name = result.get(
+                "model_name",
+                "ML Classifier"
+            )
+
+            message = result.get(
+                "message",
+                "Prediction completed successfully."
+            )
+
+        # Handle string prediction results
         else:
+
             prediction = result
             confidence = None
+            model_name = "ML Classifier"
+            message = "Prediction completed successfully."
 
         if prediction is None:
-            raise ValueError("The ML model returned an empty prediction.")
+            raise ValueError(
+                "Prediction label is missing."
+            )
 
-        return {
-            "ml_result": {
-                "available": True,
-                "prediction": prediction,
-                "confidence": confidence
-            }
+        prediction = str(prediction).strip()
+
+        if not prediction:
+            raise ValueError(
+                "Prediction label is empty."
+            )
+
+        # Validate confidence score
+        if confidence is not None:
+
+            try:
+                confidence = float(confidence)
+
+                if not 0 <= confidence <= 1:
+                    confidence = None
+
+            except (TypeError, ValueError):
+                confidence = None
+
+        ml_result = {
+            "available": True,
+            "prediction": prediction,
+            "label": prediction,
+            "confidence": confidence,
+            "model_name": model_name,
+            "message": message
         }
 
-    except (ImportError, AttributeError, FileNotFoundError, ValueError):
-        logger.exception("ML model is not configured or prediction failed.")
+        logger.info(
+            "ML prediction completed: %s",
+            prediction
+        )
 
         return {
-            "ml_result": {
-                "available": False,
-                "prediction": "Unavailable",
-                "confidence": None
-            }
+            "ml_result": ml_result
         }
 
     except Exception:
-        logger.exception("Unexpected ML prediction error.")
+        logger.exception(
+            "ML prediction failed."
+        )
 
-        return {
-            "ml_result": {
-                "available": False,
-                "prediction": "Unavailable",
-                "confidence": None
-            }
-        }
+        return unavailable_result()
