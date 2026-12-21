@@ -1,8 +1,8 @@
 
 """Fake Job Offer Detector - Job Analysis Page."""
 
-import streamlit as st
 import logging
+import streamlit as st
 
 from agents.graph import run_analysis
 from auth.authentication import current_user
@@ -12,9 +12,10 @@ logger = logging.getLogger(__name__)
 
 
 def analyze_job(user, cleaned):
+    """Run the complete fake job detection workflow."""
 
     if not user:
-        st.error("Please login first.")
+        st.error("Please log in first.")
         return
 
     if not cleaned:
@@ -27,18 +28,17 @@ def analyze_job(user, cleaned):
             "Company Verification → Fraud Detection → "
             "Risk Assessment → Final Decision..."
         ):
-
-            report = run_analysis(
-                user["id"],
-                cleaned
-            )
+            report = run_analysis(user["id"], cleaned)
 
         if not report:
             st.error("Analysis could not be completed.")
             return
 
-        if report.get("error"):
-            st.error(report["error"])
+        if report.get("error") or report.get("fatal_error"):
+            st.error(
+                report.get("error")
+                or report.get("fatal_error")
+            )
             return
 
         st.session_state["last_report"] = report
@@ -52,7 +52,7 @@ def analyze_job(user, cleaned):
             go("results")
 
     except Exception:
-        logger.exception("Job analysis failed")
+        logger.exception("Job analysis failed.")
         st.error(
             "Something went wrong during job analysis. "
             "Please try again."
@@ -60,6 +60,7 @@ def analyze_job(user, cleaned):
 
 
 def render():
+    """Display the job analysis form."""
 
     st.title("🛡️ Fake Job Detector")
     st.subheader("AI Powered Job Analysis")
@@ -67,7 +68,7 @@ def render():
     user = current_user()
 
     if not user:
-        st.warning("Please login first to analyse a job.")
+        st.warning("Please log in first to analyse a job.")
         return
 
     st.write(
@@ -79,32 +80,37 @@ def render():
 
         company_name = st.text_input(
             "Company Name",
-            placeholder="Enter company name"
+            placeholder="Enter company name",
         )
 
         job_title = st.text_input(
             "Job Title",
-            placeholder="Enter job title"
+            placeholder="Enter job title",
         )
 
         website = st.text_input(
             "Company Website",
-            placeholder="https://example.com"
+            placeholder="https://example.com",
         )
 
         company_email = st.text_input(
             "Company Email",
-            placeholder="hr@example.com"
+            placeholder="hr@example.com",
         )
 
         location = st.text_input(
             "Job Location",
-            placeholder="Enter job location"
+            placeholder="Enter job location",
         )
 
         salary = st.text_input(
             "Salary",
-            placeholder="Enter offered salary"
+            placeholder="Enter offered salary",
+        )
+
+        experience = st.text_input(
+            "Experience",
+            placeholder="Example: 0-2 years",
         )
 
         employment_type = st.selectbox(
@@ -116,48 +122,63 @@ def render():
                 "Internship",
                 "Freelance",
                 "Temporary",
-                "Other"
-            ]
+                "Other",
+            ],
         )
 
         description = st.text_area(
             "Job Description",
             placeholder="Paste complete job description here...",
-            height=200
+            height=200,
         )
 
         submitted = st.form_submit_button(
             "🔍 Analyze Job",
             type="primary",
-            use_container_width=True
+            use_container_width=True,
         )
 
     if submitted:
 
         if not company_name.strip():
             st.error("Please enter company name.")
+            return
 
-        elif not job_title.strip():
+        if not job_title.strip():
             st.error("Please enter job title.")
+            return
 
-        elif not description.strip():
+        if not location.strip():
+            st.error("Please enter job location.")
+            return
+
+        if not description.strip():
             st.error("Please enter job description.")
+            return
 
-        else:
+        if len(description.strip()) < 40:
+            st.error(
+                "Job description must contain at least "
+                "40 characters."
+            )
+            return
 
-            cleaned = {
-                "company_name": company_name.strip(),
-                "job_title": job_title.strip(),
-                "website": website.strip(),
-                "company_email": company_email.strip(),
-                "location": location.strip(),
-                "salary": salary.strip(),
-                "employment_type": employment_type,
-                "description": description.strip()
-            }
+        cleaned = {
+            "company_name": company_name.strip(),
+            "job_title": job_title.strip(),
+            "website": website.strip(),
+            "company_email": company_email.strip(),
+            "location": location.strip(),
+            "salary": salary.strip(),
+            "experience": experience.strip(),
+            "employment_type": employment_type,
+            "description": description.strip(),
+            "job_description": description.strip(),
+        }
 
-            analyze_job(user, cleaned)
+        analyze_job(user, cleaned)
 
 
 def job_analysis(user, cleaned):
+    """Compatibility function for existing imports."""
     analyze_job(user, cleaned)
