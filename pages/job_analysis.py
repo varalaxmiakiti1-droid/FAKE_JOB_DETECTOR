@@ -18,43 +18,35 @@ def job_analysis(user, cleaned):
         return
 
     if not cleaned:
-        st.warning("Please enter job details.")
+        st.warning("Please enter job details first.")
         return
 
-    try:
-        with st.spinner(
-            "Running AI agents: Extraction, ML prediction, "
-            "Company verification, Fraud detection and Risk assessment..."
-        ):
-            report = run_analysis(user["id"], cleaned)
+    if st.button("Analyze Job", type="primary"):
 
-    except Exception:
-        logger.exception("Job analysis failed")
-        st.error("Job analysis failed. Please try again.")
-        return
+        try:
+            with st.spinner(
+                "Running AI agents: Extraction → ML → Company Verification → Fraud Detection → Risk Assessment → Final Decision..."
+            ):
+                report = run_analysis(user["id"], cleaned)
 
-    if not isinstance(report, dict):
-        st.error("Invalid analysis result.")
-        return
+        except Exception:
+            logger.exception("Job analysis failed")
+            st.error(
+                "Something went wrong during job analysis. Please try again."
+            )
+            return
 
-    if report.get("error"):
-        st.error(report["error"])
-        return
+        if not report:
+            st.error("Analysis could not be completed.")
+            return
 
-    if not report:
-        st.error("Analysis could not be completed.")
-        return
+        if report.get("error"):
+            st.error(report["error"])
+            return
 
-    st.session_state["last_report"] = report
+        st.session_state["last_report"] = report
 
-    st.success("Job analysis completed!")
+        st.success("Job analysis completed successfully!")
 
-    st.subheader("Analysis Report")
-    st.json(report)
-
-    if st.button("View Detailed Results"):
         go("results")
 
-
-def render(user, cleaned):
-    job_analysis(user, cleaned)
