@@ -1,83 +1,168 @@
-"""Central configuration. Tunables live here or can be overridden in .env."""
-import os
-from pathlib import Path
 
-from dotenv import load_dotenv
+"""LangGraph workflow for Fake Job Detector."""
 
-BASE_DIR = Path(__file__).resolve().parent
-load_dotenv(BASE_DIR / ".env")
+import logging
+from typing import Any, Dict, List, Union
+
+from langgraph.graph import END, START, StateGraph
+
+from agents.company_agent import company_verification_agent
+from agents.decision_agent import final_decision_agent
+from agents.extraction_agent import extraction_agent
+from agents.fraud_agent import fraud_detection_agent
+from agents.ml_agent import ml_prediction_agent
+from agents.risk_agent import risk_assessment_agent
+from agents.state import JobState
+
+from database import db
+
+logger = logging.getLogger(__name__)
+
+_compiled = None
 
 
-def _float(name: str, default: float) -> float:
+def route_after_extraction(state: JobState) -> Union[str, List[str]]:
+    if state.get("fatal_error") or not state.get("job"):
+        return END
+
+    return ["ml_prediction", "company_verification"]
+
+
+def route_after_decision(state: JobState) -> str:
+    if state.get("report") and not state.get("fatal_error"):
+        return "save_results"
+
+    return END
+
+
+def save_results(state: JobState) -> Dict[str, Any]:
+
+    report = dict(state.get("report") or {})
+
+    if not report:
+        return {"errors": ["No report available to save."]}
+
+    verification = {
+        "company": state.get("company_result", {}),
+        "ml_available": report.get("ml", {}).get("available", False),
+        "errors": state.get("errors", [])
+    }
+
     try:
-        return float(os.getenv(name, default))
-    except (TypeError, ValueError):
-        return float(default)
+        job_id, result_id = db.save_analysis(
+            state["user_id"],
+            state["job"],
+            report,
+            verification
+        )
+
+        report.update({
+            "job_id": job_id,
+            "result_id": result_id,
+            "saved": True
+        })
+
+        return {
+            "report": report,
+            "job_id": job_id,
+            "result_id": result_id
+        }
+
+    except Exception:
+        logger.exception("Could not save analysis")
+
+        report["saved"] = False
+        report.setdefault("errors", []).append(
+            "Result could not be saved to your history."
+        )
+
+        return {
+            "report": report,
+            "errors": ["Save Results step failed: database error"]
+        }
 
 
-def _int(name: str, default: int) -> int:
+def build_graph():
+
+    graph = StateGraph(JobState)
+
+    graph.add_node("extract", extraction_agent)
+    graph.add_node("ml_prediction", ml_prediction_agent)
+    graph.add_node("company_verification", company_verification_agent)
+    graph.add_node("fraud_detection", fraud_detection_agent)
+    graph.add_node("risk_assessment", risk_assessment_agent)
+    graph.add_node("final_decision", final_decision_agent)
+    graph.add_node("save_results", save_results)
+
+    graph.add_edge(START, "extract")
+
+    graph.add_conditional_edges(
+        "extract",
+        route_after_extraction,
+        ["ml_prediction", "company_verification", END]
+    )
+
+    graph.add_edge(
+        ["ml_prediction", "company_verification"],
+        "fraud_detection"
+    )
+
+    graph.add_edge("fraud_detection", "risk_assessment")
+    graph.add_edge("risk_assessment", "final_decision")
+
+    graph.add_conditional_edges(
+        "final_decision",
+        route_after_decision,
+        ["save_results", END]
+    )
+
+    graph.add_edge("save_results", END)
+
+    return graph.compile()
+
+
+def get_graph():
+
+    global _compiled
+
+    if _compiled is None:
+        _compiled = build_graph()
+
+    return _compiled
+
+
+def run_analysis(
+    user_id: int,
+    form_data: Dict[str, Any]
+) -> Dict[str, Any]:
+
     try:
-        return int(os.getenv(name, default))
-    except (TypeError, ValueError):
-        return int(default)
+        initial_state = {
+            "user_id": user_id,
+            "raw_input": form_data,
+            "errors": []
+        }
 
+        result = get_graph().invoke(initial_state)
 
-def _bool(name: str, default: bool = False) -> bool:
-    return os.getenv(name, str(default)).strip().lower() in {"1", "true", "yes", "on"}
+        if result.get("fatal_error"):
+            return {"error": result["fatal_error"]}
 
+        report = result.get("report")
 
-APP_NAME = "Fake Job Offer Detector"
+        if not report:
+            return {
+                "error": "Analysis did not produce a report."
+            }
 
-# ---------- Paths ----------
-DB_PATH = Path(os.getenv("DB_PATH", BASE_DIR / "data" / "fake_jobs.db"))
-DATASET_PATH = Path(os.getenv("DATASET_PATH", BASE_DIR / "data" / "fake_job_postings.csv"))
-MODEL_PATH = BASE_DIR / "models" / "job_model.joblib"
-METRICS_PATH = BASE_DIR / "models" / "metrics.json"
-LOG_DIR = BASE_DIR / "logs"
+        return report
 
-# ---------- Bootstrap admin ----------
-ADMIN_NAME = os.getenv("ADMIN_NAME", "Administrator")
-ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "").strip().lower()
-ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
+    except Exception:
+        logger.exception("Workflow crashed")
 
-# ---------- LLM (optional, explanation only) ----------
-LLM_ENABLED = _bool("LLM_ENABLED", False)
-LLM_API_URL = os.getenv("LLM_API_URL", "https://api.openai.com/v1/chat/completions")
-LLM_API_KEY = os.getenv("LLM_API_KEY", "")
-LLM_MODEL = os.getenv("LLM_MODEL", "gpt-4o-mini")
-LLM_TIMEOUT = _int("LLM_TIMEOUT", 20)
-
-# ---------- Safe HTTP ----------
-HTTP_CONNECT_TIMEOUT = _float("HTTP_CONNECT_TIMEOUT", 4)
-HTTP_READ_TIMEOUT = _float("HTTP_READ_TIMEOUT", 6)
-HTTP_TOTAL_TIMEOUT = _float("HTTP_TOTAL_TIMEOUT", 12)
-MAX_RESPONSE_BYTES = _int("MAX_RESPONSE_BYTES", 500_000)
-MAX_REDIRECTS = _int("MAX_REDIRECTS", 3)
-HTTP_USER_AGENT = "FakeJobDetector/1.0 (+screening tool; read-only)"
-
-# ---------- Auth ----------
-PBKDF2_ITERATIONS = _int("PBKDF2_ITERATIONS", 390_000)
-MAX_LOGIN_ATTEMPTS = _int("MAX_LOGIN_ATTEMPTS", 5)
-LOGIN_LOCKOUT_SECONDS = _int("LOGIN_LOCKOUT_SECONDS", 60)
-MIN_PASSWORD_LENGTH = 8
-
-# ---------- ML ----------
-ML_FAKE_THRESHOLD = _float("ML_FAKE_THRESHOLD", 0.5)      # fake_score >= this -> "Fake"
-SUSPICIOUS_ML_MIN = _float("SUSPICIOUS_ML_MIN", 0.35)     # fake_score >= this -> at least "Suspicious"
-
-# ---------- Risk scoring (all configurable) ----------
-# score = ML_WEIGHT * fake_score + COMPANY_WEIGHT * company_risk/100 + min(sum(severity points), FRAUD_CAP)
-ML_WEIGHT = _float("ML_WEIGHT", 35)
-COMPANY_WEIGHT = _float("COMPANY_WEIGHT", 25)
-FRAUD_CAP = _float("FRAUD_CAP", 40)
-SEVERITY_POINTS = {"Low": 4, "Medium": 8, "High": 15, "Critical": 25}
-RISK_MEDIUM_MIN = _int("RISK_MEDIUM_MIN", 30)   # 0-29 Low
-RISK_HIGH_MIN = _int("RISK_HIGH_MIN", 60)       # 30-59 Medium, 60-100 High
-
-# Annualised salary above which an ENTRY-LEVEL offer is treated as unrealistic.
-ENTRY_LEVEL_SALARY_LIMIT = {"INR": 3_000_000, "USD": 150_000, "EUR": 130_000, "GBP": 110_000}
-# Annualised salary above which ANY offer in this form is treated as extreme.
-EXTREME_SALARY_LIMIT = {"INR": 15_000_000, "USD": 500_000, "EUR": 450_000, "GBP": 400_000}
-
-EMPLOYMENT_TYPES = ["Full-time", "Part-time", "Contract", "Internship", "Freelance", "Temporary", "Other"]
-REPORT_STATUSES = ["Pending", "Under Review", "Confirmed Fraud", "Dismissed"]
+        return {
+            "error": (
+                "The analysis could not be completed. "
+                "Please try again."
+            )
+        }
