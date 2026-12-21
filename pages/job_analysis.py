@@ -46,7 +46,6 @@ def analyze_job(user, cleaned):
         st.success("Job analysis completed successfully!")
 
         st.subheader("Analysis Summary")
-
         st.json(report)
 
         if st.button("View Results", type="primary"):
@@ -54,7 +53,6 @@ def analyze_job(user, cleaned):
 
     except Exception:
         logger.exception("Job analysis failed")
-
         st.error(
             "Something went wrong during job analysis. "
             "Please try again."
@@ -109,6 +107,19 @@ def render():
             placeholder="Enter offered salary"
         )
 
+        employment_type = st.selectbox(
+            "Employment Type",
+            [
+                "Full-time",
+                "Part-time",
+                "Contract",
+                "Internship",
+                "Freelance",
+                "Temporary",
+                "Other"
+            ]
+        )
+
         description = st.text_area(
             "Job Description",
             placeholder="Paste complete job description here...",
@@ -141,12 +152,12 @@ def render():
                 "company_email": company_email.strip(),
                 "location": location.strip(),
                 "salary": salary.strip(),
+                "employment_type": employment_type,
                 "description": description.strip()
             }
 
             analyze_job(user, cleaned)
 
 
-# Backward compatibility with older page calls
 def job_analysis(user, cleaned):
     analyze_job(user, cleaned)
