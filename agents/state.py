@@ -8,8 +8,10 @@ from typing_extensions import TypedDict
 class JobState(TypedDict, total=False):
     """Stores information shared between all workflow agents."""
 
-    # User and input information
+    # User information
     user_id: int
+
+    # Input information
     raw_input: Dict[str, Any]
     job: Dict[str, Any]
 
@@ -20,7 +22,7 @@ class JobState(TypedDict, total=False):
     risk_result: Dict[str, Any]
     decision: Dict[str, Any]
 
-    # Final report
+    # Final analysis report
     report: Dict[str, Any]
 
     # Error handling
