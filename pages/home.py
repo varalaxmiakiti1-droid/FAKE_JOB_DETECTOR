@@ -1,54 +1,136 @@
-"""Home page: introduction, features, how it works."""
+
+"""Job analysis page."""
+
 import streamlit as st
 
-import config
-from auth.authentication import current_user
-from ml.predict import is_model_available
+from auth.authentication import require_login
+from agents.graph import run_analysis
 from utils.helpers import go
+from utils.validators import (
+    EMPLOYMENT_TYPES,
+    validate_job_form
+)
 
 
 def render() -> None:
-    st.title("🛡️ " + config.APP_NAME)
-    st.markdown("##### Screen job offers for scam warning signs before you share money or personal details.")
+    """Render the job analysis form."""
 
-    if not is_model_available():
-        st.info("ML model not trained yet. The app still works using company checks and fraud-indicator rules; "
-                "see the README to train the model with the EMSCAD dataset.")
+    user = require_login()
 
-    user = current_user()
-    c1, c2, _ = st.columns([1, 1, 3])
-    if user:
-        if c1.button("🔍 Analyze a job", type="primary"):
-            go("analysis")
-    else:
-        if c1.button("Log in", type="primary"):
-            go("login")
-        if c2.button("Create account"):
-            go("register")
+    st.title("🔍 Fake Job Analysis")
 
-    st.divider()
-    st.subheader("What it checks")
-    a, b, c = st.columns(3)
-    with a:
-        st.markdown("**🤖 ML text analysis**\n\nA TF-IDF classifier trained on a public fake-job dataset scores the posting text.")
-        st.markdown("**🏢 Company signals**\n\nWebsite format and reachability, email-vs-website domain match, free-mail use.")
-    with b:
-        st.markdown("**🚩 Fraud indicators**\n\nFees, sensitive-data requests, unrealistic pay, urgency, messaging-app contact, vague details.")
-        st.markdown("**📊 Transparent risk score**\n\nA 0–100 score with a visible breakdown of every factor.")
-    with c:
-        st.markdown("**📝 History & reports**\n\nEvery analysis is saved. Report suspicious jobs for admin review.")
-        st.markdown("**🔒 Privacy-minded**\n\nPasswords are hashed; no personal data is sent to an LLM; URLs are fetched with SSRF protection.")
-
-    st.divider()
-    st.subheader("How it works")
-    st.markdown(
-        "1. **Extract** – your form is normalised and key features are pulled out.\n"
-        "2. **Analyse in parallel** – the ML model and the company-verification agent run at the same time.\n"
-        "3. **Detect fraud indicators** – a rule engine flags warning signs with severity levels.\n"
-        "4. **Assess risk** – results are combined into a 0–100 score: "
-        f"Low (0–{config.RISK_MEDIUM_MIN - 1}), Medium ({config.RISK_MEDIUM_MIN}–{config.RISK_HIGH_MIN - 1}), "
-        f"High ({config.RISK_HIGH_MIN}–100).\n"
-        "5. **Decide & explain** – the job is labelled *Genuine*, *Suspicious* or *Fake*, with reasons and safety advice."
+    st.write(
+        "Enter job details below to check for possible scam warning signs."
     )
-    st.warning("⚠️ Results are an **estimated screening score, not proof** of fraud or of legitimacy. "
-               "A reachable website does not verify a company, and 'Genuine' only means no strong red flags were found.")
+
+    with st.form("job_analysis_form"):
+
+        company_name = st.text_input(
+            "Company Name",
+            placeholder="Enter company name"
+        )
+
+        job_title = st.text_input(
+            "Job Title",
+            placeholder="Enter job title"
+        )
+
+        job_description = st.text_area(
+            "Job Description",
+            height=200,
+            placeholder="Paste the complete job description here"
+        )
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+            salary = st.text_input(
+                "Salary Details",
+                placeholder="Example: 4 LPA"
+            )
+
+            experience = st.text_input(
+                "Experience Required",
+                placeholder="Example: 0-2 years"
+            )
+
+            location = st.text_input(
+                "Job Location",
+                placeholder="Example: Hyderabad"
+            )
+
+        with col2:
+            employment_type = st.selectbox(
+                "Employment Type",
+                EMPLOYMENT_TYPES
+            )
+
+            website = st.text_input(
+                "Company Website",
+                placeholder="https://example.com"
+            )
+
+            company_email = st.text_input(
+                "Company Email",
+                placeholder="hr@example.com"
+            )
+
+        submitted = st.form_submit_button(
+            "Analyze Job",
+            type="primary",
+            use_container_width=True
+        )
+
+    if submitted:
+
+        job_data = {
+            "company_name": company_name,
+            "job_title": job_title,
+            "job_description": job_description,
+            "salary": salary,
+            "experience": experience,
+            "location": location,
+            "employment_type": employment_type,
+            "website": website,
+            "company_email": company_email
+        }
+
+        cleaned_data, errors = validate_job_form(job_data)
+
+        if errors:
+            for error in errors.values():
+                st.error(error)
+
+            return
+
+        try:
+            with st.spinner(
+                "Analyzing job details. Please wait..."
+            ):
+                report = run_analysis(
+                    cleaned_data,
+                    user["id"]
+                )
+
+            if report:
+                st.success("Job analysis completed successfully!")
+
+                st.session_state["latest_report"] = report
+
+                go("results")
+
+            else:
+                st.error(
+                    "Analysis could not be completed. Please try again."
+                )
+
+        except Exception as exc:
+            st.error(
+                "An error occurred while analyzing the job."
+            )
+            st.exception(exc)
+
+    st.divider()
+
+    if st.button("Back to Home"):
+        go("home")
