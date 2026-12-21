@@ -1,5 +1,5 @@
 
-"""Company verification agent."""
+"""Company verification agent - performs basic company detail checks."""
 
 import logging
 from typing import Any, Dict
@@ -15,65 +15,74 @@ logger = logging.getLogger(__name__)
     "company_result": {
         "verified": False,
         "status": "Verification unavailable",
-        "warnings": ["Company verification failed."]
+        "checks": [],
+        "warnings": ["Company verification could not be completed."]
     }
 })
 def company_verification_agent(state: JobState) -> Dict[str, Any]:
 
     job = state.get("job", {})
 
-    company = job.get("company_name", "").strip()
+    company_name = job.get("company_name", "").strip()
     website = job.get("website", "").strip()
     email = job.get("company_email", "").strip()
 
-    result = {
-        "company_name": company,
-        "website_provided": bool(website),
-        "email_provided": bool(email),
-        "verified": False,
-        "checks": [],
-        "warnings": []
-    }
+    checks = []
+    warnings = []
 
     website_domain = ""
+    email_domain = ""
 
+    # Check website format
     if website:
         try:
             parsed = urlparse(website)
 
-            if parsed.scheme in ("http", "https") and parsed.hostname:
+            if (
+                parsed.scheme in ("http", "https")
+                and parsed.hostname
+            ):
                 website_domain = parsed.hostname.lower().removeprefix("www.")
-                result["checks"].append("Website URL format is valid.")
+                checks.append("Website URL format is valid.")
             else:
-                result["warnings"].append("Website URL format is invalid.")
+                warnings.append("Website URL format is invalid.")
 
         except ValueError:
-            result["warnings"].append("Website could not be checked.")
-
+            warnings.append("Website URL could not be parsed.")
     else:
-        result["warnings"].append("Company website was not provided.")
+        warnings.append("Company website was not provided.")
 
-    if email and "@" in email:
-        email_domain = email.rsplit("@", 1)[-1].lower()
+    # Check email format and domain
+    if email:
+        if "@" in email:
+            email_domain = email.rsplit("@", 1)[-1].lower()
 
-        if website_domain and email_domain == website_domain:
-            result["checks"].append(
-                "Email domain matches website domain."
-            )
-        elif website_domain:
-            result["warnings"].append(
-                "Email domain does not match the company website."
-            )
+            if "." not in email_domain or not email_domain:
+                warnings.append("Company email domain appears invalid.")
+
+            elif website_domain and email_domain == website_domain:
+                checks.append("Email domain matches website domain.")
+
+            elif website_domain:
+                warnings.append(
+                    "Email domain does not match the company website."
+                )
+
+            else:
+                checks.append("Company email address was provided.")
         else:
-            result["checks"].append("Company email was provided.")
-
-    elif email:
-        result["warnings"].append("Company email format needs checking.")
+            warnings.append("Company email format is invalid.")
     else:
-        result["warnings"].append("Company email was not provided.")
+        warnings.append("Company email was not provided.")
 
-    result["status"] = (
-        "Basic checks completed. Independent verification is required."
-    )
+    result = {
+        "company_name": company_name,
+        "website_provided": bool(website),
+        "email_provided": bool(email),
+        "verified": False,
+        "checks": checks,
+        "warnings": warnings,
+        "status": "Basic checks completed. Independent verification is required."
+    }
 
     return {"company_result": result}
