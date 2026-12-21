@@ -1,7 +1,14 @@
 
-"""Database models and SQLite schema."""
+"""Database models and SQLite schema for Fake Job Detector."""
 
 ROLES = ("user", "admin")
+
+REPORT_STATUSES = (
+    "Pending",
+    "Reviewed",
+    "Resolved",
+    "Rejected",
+)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -9,7 +16,8 @@ CREATE TABLE IF NOT EXISTS users (
     name TEXT NOT NULL,
     email TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
-    role TEXT NOT NULL DEFAULT 'user',
+    role TEXT NOT NULL DEFAULT 'user'
+        CHECK(role IN ('user', 'admin')),
     created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -27,6 +35,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     company_email TEXT DEFAULT '',
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id)
+        ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS detection_results (
@@ -42,6 +51,7 @@ CREATE TABLE IF NOT EXISTS detection_results (
     details_json TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (job_id) REFERENCES jobs(id)
+        ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS verification_logs (
@@ -50,6 +60,7 @@ CREATE TABLE IF NOT EXISTS verification_logs (
     verification_details TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (job_id) REFERENCES jobs(id)
+        ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS reports (
@@ -57,12 +68,34 @@ CREATE TABLE IF NOT EXISTS reports (
     job_id INTEGER NOT NULL,
     user_id INTEGER NOT NULL,
     report_reason TEXT NOT NULL,
-    status TEXT DEFAULT 'Pending',
+    status TEXT DEFAULT 'Pending'
+        CHECK(
+            status IN (
+                'Pending',
+                'Reviewed',
+                'Resolved',
+                'Rejected'
+            )
+        ),
     admin_note TEXT DEFAULT '',
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (job_id) REFERENCES jobs(id),
-    FOREIGN KEY (user_id) REFERENCES users(id),
+    FOREIGN KEY (job_id) REFERENCES jobs(id)
+        ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+        ON DELETE CASCADE,
     UNIQUE(job_id, user_id)
 );
+
+CREATE INDEX IF NOT EXISTS idx_jobs_user_id
+ON jobs(user_id);
+
+CREATE INDEX IF NOT EXISTS idx_results_job_id
+ON detection_results(job_id);
+
+CREATE INDEX IF NOT EXISTS idx_reports_user_id
+ON reports(user_id);
+
+CREATE INDEX IF NOT EXISTS idx_reports_status
+ON reports(status);
 """
