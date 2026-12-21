@@ -1,5 +1,8 @@
-"""Admin-only dashboard: analytics, recent activity, report review, user management, model info."""
+
+"""Admin-only dashboard for Fake Job Detector."""
+
 import json
+import logging
 
 import pandas as pd
 import plotly.express as px
@@ -11,119 +14,358 @@ from database import db
 from ml.predict import is_model_available
 from pages.results import render_report
 
-_COLORS = {"Genuine": "#2e9e5b", "Suspicious": "#e0a100", "Fake": "#d63b3b"}
+logger = logging.getLogger(__name__)
+
+COLORS = {
+    "Genuine": "#2e9e5b",
+    "Suspicious": "#e0a100",
+    "Fake": "#d63b3b"
+}
 
 
-def _overview() -> None:
-    s = db.get_stats()
-    c = st.columns(4)
-    c[0].metric("Registered users", s["users"])
-    c[1].metric("Jobs analysed", s["analyzed"])
-    c[2].metric("User reports", s["reports"], f"{s['pending_reports']} pending", delta_color="off")
-    c[3].metric("ML model", "Loaded" if is_model_available() else "Not trained")
-    c = st.columns(3)
-    c[0].metric("🔴 Fake detected", s["fake"])
-    c[1].metric("🟡 Suspicious detected", s["suspicious"])
-    c[2].metric("🟢 Genuine detected", s["genuine"])
+def overview():
 
-    if not s["analyzed"]:
-        st.info("No analyses yet – charts will appear once users analyse jobs.")
-        return
-    a, b = st.columns(2)
-    dist = pd.DataFrame({"Result": ["Fake", "Suspicious", "Genuine"], "Count": [s["fake"], s["suspicious"], s["genuine"]]})
-    a.plotly_chart(px.pie(dist, names="Result", values="Count", hole=0.45, color="Result", color_discrete_map=_COLORS,
-                          title="Classification split"))
-    scores = pd.DataFrame({"Risk score": db.risk_scores()})
-    b.plotly_chart(px.histogram(scores, x="Risk score", nbins=20, range_x=[0, 100], title="Risk score distribution"))
-    daily = pd.DataFrame(db.daily_counts())
-    if not daily.empty:
-        st.plotly_chart(px.bar(daily, x="day", y="n", color="classification", color_discrete_map=_COLORS,
-                               labels={"day": "Date", "n": "Analyses", "classification": "Result"},
-                               title="Detections per day"))
-    st.subheader("Recent detection activity")
-    recent = pd.DataFrame(db.recent_detections(15))
-    st.dataframe(recent.rename(columns={"result_id": "ID", "created_at": "Time (UTC)", "user_name": "User",
-                                        "company_name": "Company", "job_title": "Title",
-                                        "final_classification": "Result", "risk_score": "Risk"}), hide_index=True)
+    st.header("Dashboard Overview")
 
+    try:
+        stats = db.get_stats()
 
-def _reports(admin) -> None:
-    status = st.selectbox("Filter by status", ["All"] + config.REPORT_STATUSES)
-    rows = db.list_reports(status)
-    if not rows:
-        st.info("No reports match.")
-        return
-    df = pd.DataFrame(rows)
-    st.dataframe(df[["id", "created_at", "status", "company_name", "job_title", "reporter",
-                     "final_classification", "risk_score"]].rename(columns={
-        "id": "Report", "created_at": "Submitted", "status": "Status", "company_name": "Company",
-        "job_title": "Title", "reporter": "Reporter", "final_classification": "System result", "risk_score": "Risk"}),
-        hide_index=True)
-    st.divider()
-    rid = st.selectbox("Review report", df["id"].tolist(),
-                       format_func=lambda i: f"#{i} · {df.loc[df.id == i, 'company_name'].iloc[0]} – {df.loc[df.id == i, 'job_title'].iloc[0]}")
-    r = next(x for x in rows if x["id"] == rid)
-    st.markdown(f"**Reporter:** {r['reporter']} ({r['reporter_email']})  \n**Reason given:**")
-    st.text(r["report_reason"])
-    st.caption(f"Website: {r['website'] or '—'} · Email: {r['company_email'] or '—'}")
-    with st.form(f"review_{rid}"):
-        new_status = st.selectbox("Status", config.REPORT_STATUSES, index=config.REPORT_STATUSES.index(r["status"]))
-        note = st.text_area("Admin note", value=r["admin_note"] or "", max_chars=1000)
-        if st.form_submit_button("Update report", type="primary"):
-            if db.update_report(rid, new_status, note.strip()):
-                st.success("Report updated.")
-                st.rerun()
-            else:
-                st.error("Update failed.")
-    if r["result_id"]:
-        with st.expander("Show the system's analysis of this job"):
-            rep = db.get_detection(r["result_id"])
-            if rep:
-                render_report(rep)
+        columns = st.columns(4)
 
+        columns[0].metric(
+            "Registered Users",
+            stats.get("users", 0)
+        )
 
-def _users(admin) -> None:
-    users = pd.DataFrame(db.list_users())
-    st.dataframe(users.rename(columns={"id": "ID", "name": "Name", "email": "Email", "role": "Role",
-                                       "created_at": "Joined (UTC)", "analyses": "Analyses"}), hide_index=True)
-    st.subheader("Change a role")
-    others = users[users["id"] != admin["id"]]
-    if others.empty:
-        st.caption("No other users yet.")
-        return
-    with st.form("role_form"):
-        uid = st.selectbox("User", others["id"].tolist(),
-                           format_func=lambda i: f"{others.loc[others.id == i, 'name'].iloc[0]} ({others.loc[others.id == i, 'email'].iloc[0]})")
-        role = st.selectbox("New role", ["user", "admin"])
-        if st.form_submit_button("Update role"):
-            if role == "user" and db.count_admins() <= 1:
-                st.error("Cannot remove the last admin.")
-            elif db.set_user_role(uid, role):
-                st.success("Role updated.")
-                st.rerun()
+        columns[1].metric(
+            "Jobs Analysed",
+            stats.get("analyzed", 0)
+        )
 
+        columns[2].metric(
+            "User Reports",
+            stats.get("reports", 0)
+        )
 
-def _model() -> None:
-    if config.METRICS_PATH.exists():
-        meta = json.loads(config.METRICS_PATH.read_text(encoding="utf-8"))
-        st.markdown(f"**Selected model:** {meta['selected_model']} · trained {meta['trained_at']} · dataset `{meta['dataset_file']}` "
-                    f"· train {meta['n_train']} / test {meta['n_test']}")
-        rows = [{"Model": k, **{m: v for m, v in d.items() if m != "confusion_matrix"}} for k, d in meta["results"].items()]
-        st.dataframe(pd.DataFrame(rows), hide_index=True)
-        st.caption(meta["note"])
-    else:
-        st.warning("No trained model. Run `python -m ml.train_model` (see README).")
+        columns[3].metric(
+            "ML Model",
+            "Loaded" if is_model_available() else "Not trained"
+        )
+
+        st.divider()
+
+        c1, c2, c3 = st.columns(3)
+
+        c1.metric("Fake Jobs", stats.get("fake", 0))
+        c2.metric("Suspicious Jobs", stats.get("suspicious", 0))
+        c3.metric("Genuine Jobs", stats.get("genuine", 0))
+
+        if not stats.get("analyzed", 0):
+            st.info("No job analysis available yet.")
+            return
+
+        left, right = st.columns(2)
+
+        distribution = pd.DataFrame({
+            "Result": ["Fake", "Suspicious", "Genuine"],
+            "Count": [
+                stats.get("fake", 0),
+                stats.get("suspicious", 0),
+                stats.get("genuine", 0)
+            ]
+        })
+
+        left.plotly_chart(
+            px.pie(
+                distribution,
+                names="Result",
+                values="Count",
+                hole=0.4,
+                color="Result",
+                color_discrete_map=COLORS,
+                title="Job Classification"
+            ),
+            use_container_width=True
+        )
+
+        scores = pd.DataFrame({
+            "Risk Score": db.risk_scores()
+        })
+
+        right.plotly_chart(
+            px.histogram(
+                scores,
+                x="Risk Score",
+                nbins=20,
+                title="Risk Score Distribution"
+            ),
+            use_container_width=True
+        )
+
+        st.subheader("Recent Activity")
+
+        recent = pd.DataFrame(db.recent_detections(15))
+
+        if not recent.empty:
+            st.dataframe(
+                recent,
+                use_container_width=True,
+                hide_index=True
+            )
+
+    except Exception:
+        logger.exception("Dashboard overview failed")
+        st.error("Unable to load dashboard statistics.")
 
 
-def render() -> None:
+def reports():
+
+    st.header("User Reports")
+
+    try:
+        status = st.selectbox(
+            "Filter Reports",
+            ["All"] + config.REPORT_STATUSES
+        )
+
+        rows = db.list_reports(status)
+
+        if not rows:
+            st.info("No reports available.")
+            return
+
+        df = pd.DataFrame(rows)
+
+        st.dataframe(
+            df,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        st.divider()
+
+        report_id = st.selectbox(
+            "Select Report",
+            df["id"].tolist()
+        )
+
+        report = next(
+            item for item in rows
+            if item["id"] == report_id
+        )
+
+        st.write("Reporter:", report.get("reporter", "Unknown"))
+        st.write("Reason:", report.get("report_reason", ""))
+
+        with st.form("review_report_form"):
+
+            new_status = st.selectbox(
+                "New Status",
+                config.REPORT_STATUSES
+            )
+
+            note = st.text_area("Admin Note")
+
+            submitted = st.form_submit_button(
+                "Update Report"
+            )
+
+            if submitted:
+
+                if db.update_report(
+                    report_id,
+                    new_status,
+                    note.strip()
+                ):
+                    st.success("Report updated successfully.")
+                    st.rerun()
+                else:
+                    st.error("Could not update report.")
+
+        if report.get("result_id"):
+
+            with st.expander("View Job Analysis"):
+
+                result = db.get_detection(
+                    report["result_id"]
+                )
+
+                if result:
+                    render_report(result)
+
+    except Exception:
+        logger.exception("Report section failed")
+        st.error("Unable to load reports.")
+
+
+def users():
+
+    st.header("User Management")
+
+    try:
+        user_data = db.list_users()
+
+        if not user_data:
+            st.info("No users registered.")
+            return
+
+        df = pd.DataFrame(user_data)
+
+        st.dataframe(
+            df,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        admin = st.session_state.get("user", {})
+
+        if "id" not in admin:
+            st.warning("Admin session not found.")
+            return
+
+        other_users = df[
+            df["id"] != admin["id"]
+        ]
+
+        if other_users.empty:
+            st.info("No other users available.")
+            return
+
+        st.subheader("Change User Role")
+
+        with st.form("change_role_form"):
+
+            selected_id = st.selectbox(
+                "Select User",
+                other_users["id"].tolist()
+            )
+
+            selected_role = st.selectbox(
+                "Select Role",
+                ["user", "admin"]
+            )
+
+            submitted = st.form_submit_button(
+                "Update Role"
+            )
+
+            if submitted:
+
+                if (
+                    selected_role == "user"
+                    and db.count_admins() <= 1
+                    and other_users.loc[
+                        other_users["id"] == selected_id,
+                        "role"
+                    ].iloc[0] == "admin"
+                ):
+                    st.error("Cannot remove the last admin.")
+
+                elif db.set_user_role(
+                    selected_id,
+                    selected_role
+                ):
+                    st.success("Role updated.")
+                    st.rerun()
+
+                else:
+                    st.error("Role update failed.")
+
+    except Exception:
+        logger.exception("User management failed")
+        st.error("Unable to load users.")
+
+
+def model_info():
+
+    st.header("ML Model Information")
+
+    try:
+        if config.METRICS_PATH.exists():
+
+            metadata = json.loads(
+                config.METRICS_PATH.read_text(
+                    encoding="utf-8"
+                )
+            )
+
+            st.write(
+                "Selected Model:",
+                metadata.get("selected_model", "Unknown")
+            )
+
+            st.write(
+                "Training Date:",
+                metadata.get("trained_at", "Unknown")
+            )
+
+            if metadata.get("results"):
+
+                model_results = []
+
+                for name, values in metadata["results"].items():
+
+                    model_results.append({
+                        "Model": name,
+                        **{
+                            key: value
+                            for key, value in values.items()
+                            if key != "confusion_matrix"
+                        }
+                    })
+
+                st.dataframe(
+                    pd.DataFrame(model_results),
+                    use_container_width=True,
+                    hide_index=True
+                )
+
+            st.success("Model information loaded.")
+
+        else:
+            st.warning(
+                "No trained model information found."
+            )
+
+    except Exception:
+        logger.exception("Model information failed")
+        st.error("Unable to load model information.")
+
+
+def render():
+
     admin = require_admin()
+
+    if not admin:
+        st.error("Admin access required.")
+        return
+
     st.title("🛠️ Admin Dashboard")
-    t = st.tabs(["Overview", "Reports", "Users", "Model"])
-    with t[0]:
-        _overview()
-    with t[1]:
-        _reports(admin)
-    with t[2]:
-        _users(admin)
-    with t[3]:
-        _model()
+
+    st.caption(
+        "Manage users, review reports and monitor AI job detection."
+    )
+
+    tab1, tab2, tab3, tab4 = st.tabs([
+        "Overview",
+        "Reports",
+        "Users",
+        "Model"
+    ])
+
+    with tab1:
+        overview()
+
+    with tab2:
+        reports()
+
+    with tab3:
+        users()
+
+    with tab4:
+        model_info()
+
+
+def admin_dashboard():
+    """Compatibility function for app.py."""
+    render()
