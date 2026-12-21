@@ -7,7 +7,6 @@ from typing import Any, Dict
 from agents.state import JobState
 from utils.helpers import safe_node
 
-
 logger = logging.getLogger(__name__)
 
 
@@ -41,64 +40,52 @@ def ml_prediction_agent(
         return unavailable_result()
 
     try:
-        from ml.predict import predict_job
+        # predict.py is in the project root.
+        from predict import predict_text
 
-        result = predict_job(job)
+        job_text = " ".join([
+            str(job.get("company_name", "")),
+            str(job.get("job_title", "")),
+            str(job.get("job_description", "")),
+            str(job.get("location", "")),
+            str(job.get("employment_type", ""))
+        ]).strip()
+
+        if not job_text:
+            return unavailable_result()
+
+        result = predict_text(job_text)
 
         if result is None:
-            raise ValueError(
-                "ML model returned an empty prediction."
-            )
+            raise ValueError("ML model returned an empty prediction.")
 
-        # Handle structured prediction results
         if isinstance(result, dict):
-
             prediction = result.get(
                 "prediction",
                 result.get("label", "Unavailable")
             )
-
             confidence = result.get("confidence")
-
-            model_name = result.get(
-                "model_name",
-                "ML Classifier"
-            )
-
+            model_name = result.get("model_name", "ML Classifier")
             message = result.get(
                 "message",
                 "Prediction completed successfully."
             )
-
-        # Handle string prediction results
         else:
-
             prediction = result
             confidence = None
             model_name = "ML Classifier"
             message = "Prediction completed successfully."
 
-        if prediction is None:
-            raise ValueError(
-                "Prediction label is missing."
-            )
-
         prediction = str(prediction).strip()
 
         if not prediction:
-            raise ValueError(
-                "Prediction label is empty."
-            )
+            raise ValueError("Prediction label is empty.")
 
-        # Validate confidence score
         if confidence is not None:
-
             try:
                 confidence = float(confidence)
-
                 if not 0 <= confidence <= 1:
                     confidence = None
-
             except (TypeError, ValueError):
                 confidence = None
 
@@ -111,18 +98,10 @@ def ml_prediction_agent(
             "message": message
         }
 
-        logger.info(
-            "ML prediction completed: %s",
-            prediction
-        )
+        logger.info("ML prediction completed: %s", prediction)
 
-        return {
-            "ml_result": ml_result
-        }
+        return {"ml_result": ml_result}
 
     except Exception:
-        logger.exception(
-            "ML prediction failed."
-        )
-
+        logger.exception("ML prediction failed.")
         return unavailable_result()
