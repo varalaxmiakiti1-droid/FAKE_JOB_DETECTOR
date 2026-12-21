@@ -1,6 +1,7 @@
 
+
 import logging
-import os
+import streamlit as st
 
 # Severity icons
 SEVERITY_ICON = {
@@ -28,6 +29,7 @@ STATUS_ICON = {
     "Unknown": "❔"
 }
 
+
 def setup_logging():
     logging.basicConfig(
         level=logging.INFO,
@@ -52,3 +54,9 @@ def get_status_icon(status):
     return STATUS_ICON.get(
         str(status).title(), "❔"
     )
+
+
+# Navigation helper
+def go(page: str) -> None:
+    st.session_state["_goto"] = page
+    st.rerun()
