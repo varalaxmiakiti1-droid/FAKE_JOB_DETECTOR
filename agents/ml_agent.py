@@ -18,25 +18,49 @@ logger = logging.getLogger(__name__)
     }
 })
 def ml_prediction_agent(state: JobState) -> Dict[str, Any]:
-    """Run the trained machine learning model."""
 
     job = state.get("job", {})
 
     try:
         from ml.predict import predict_job
 
-        prediction = predict_job(job)
+        result = predict_job(job)
+
+        # Support both string predictions and structured model results.
+        if isinstance(result, dict):
+            prediction = result.get(
+                "prediction",
+                result.get("label", "Unavailable")
+            )
+            confidence = result.get("confidence")
+        else:
+            prediction = result
+            confidence = None
+
+        if prediction is None:
+            raise ValueError("The ML model returned an empty prediction.")
 
         return {
             "ml_result": {
                 "available": True,
                 "prediction": prediction,
+                "confidence": confidence
+            }
+        }
+
+    except (ImportError, AttributeError, FileNotFoundError, ValueError):
+        logger.exception("ML model is not configured or prediction failed.")
+
+        return {
+            "ml_result": {
+                "available": False,
+                "prediction": "Unavailable",
                 "confidence": None
             }
         }
 
-    except (ImportError, AttributeError, FileNotFoundError):
-        logger.warning("ML model is not configured.")
+    except Exception:
+        logger.exception("Unexpected ML prediction error.")
 
         return {
             "ml_result": {
