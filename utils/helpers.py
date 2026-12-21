@@ -1,7 +1,14 @@
 
+"""Common helpers for Fake Job Detector."""
 
 import logging
 import streamlit as st
+
+from functools import wraps
+
+
+logger = logging.getLogger(__name__)
+
 
 # Severity icons
 SEVERITY_ICON = {
@@ -39,21 +46,38 @@ def setup_logging():
 
 
 def get_severity_icon(severity):
-    return SEVERITY_ICON.get(
-        str(severity).title(), "⚪"
-    )
+    return SEVERITY_ICON.get(str(severity).title(), "⚪")
 
 
 def get_severity_color(severity):
-    return SEVERITY_COLOR.get(
-        str(severity).title(), "#64748b"
-    )
+    return SEVERITY_COLOR.get(str(severity).title(), "#64748b")
 
 
 def get_status_icon(status):
-    return STATUS_ICON.get(
-        str(status).title(), "❔"
-    )
+    return STATUS_ICON.get(str(status).title(), "❔")
+
+
+def safe_node(node_name, fallback):
+    """Protect a LangGraph node from unexpected exceptions."""
+
+    def decorator(func):
+
+        @wraps(func)
+        def wrapper(state):
+            try:
+                return func(state)
+
+            except Exception:
+                logger.exception("%s node failed", node_name)
+
+                if callable(fallback):
+                    return fallback(Exception(node_name))
+
+                return fallback
+
+        return wrapper
+
+    return decorator
 
 
 # Navigation helper
