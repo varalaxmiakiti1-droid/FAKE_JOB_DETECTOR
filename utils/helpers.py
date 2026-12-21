@@ -3,7 +3,6 @@
 
 import logging
 import streamlit as st
-
 from functools import wraps
 
 
@@ -19,6 +18,7 @@ SEVERITY_ICON = {
     "Unknown": "⚪"
 }
 
+
 # Severity colors
 SEVERITY_COLOR = {
     "Critical": "#dc2626",
@@ -27,6 +27,7 @@ SEVERITY_COLOR = {
     "Low": "#16a34a",
     "Unknown": "#64748b"
 }
+
 
 # Status icons
 STATUS_ICON = {
@@ -38,23 +39,41 @@ STATUS_ICON = {
 
 
 def setup_logging():
+    """Configure application logging."""
+
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s - %(levelname)s - %(message)s"
     )
+
     return logging.getLogger("FakeJobDetector")
 
 
 def get_severity_icon(severity):
-    return SEVERITY_ICON.get(str(severity).title(), "⚪")
+    """Return icon based on severity."""
+
+    return SEVERITY_ICON.get(
+        str(severity).title(),
+        "⚪"
+    )
 
 
 def get_severity_color(severity):
-    return SEVERITY_COLOR.get(str(severity).title(), "#64748b")
+    """Return color based on severity."""
+
+    return SEVERITY_COLOR.get(
+        str(severity).title(),
+        "#64748b"
+    )
 
 
 def get_status_icon(status):
-    return STATUS_ICON.get(str(status).title(), "❔")
+    """Return icon based on job status."""
+
+    return STATUS_ICON.get(
+        str(status).title(),
+        "❔"
+    )
 
 
 def safe_node(node_name, fallback):
@@ -64,14 +83,18 @@ def safe_node(node_name, fallback):
 
         @wraps(func)
         def wrapper(state):
+
             try:
                 return func(state)
 
-            except Exception:
-                logger.exception("%s node failed", node_name)
+            except Exception as exc:
+                logger.exception(
+                    "%s node failed",
+                    node_name
+                )
 
                 if callable(fallback):
-                    return fallback(Exception(node_name))
+                    return fallback(exc)
 
                 return fallback
 
@@ -80,7 +103,8 @@ def safe_node(node_name, fallback):
     return decorator
 
 
-# Navigation helper
 def go(page: str) -> None:
+    """Navigate to another Streamlit page."""
+
     st.session_state["_goto"] = page
     st.rerun()
