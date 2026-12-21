@@ -1,4 +1,43 @@
 
+def create_user(name: str, email: str, password_hash: str, role: str = "user"):
+    """Create a new user account."""
+
+    with get_conn() as conn:
+        existing = conn.execute(
+            "SELECT id FROM users WHERE email = ?",
+            (email.strip().lower(),)
+        ).fetchone()
+
+        if existing:
+            return None
+
+        cursor = conn.execute(
+            """
+            INSERT INTO users (name, email, password_hash, role)
+            VALUES (?, ?, ?, ?)
+            """,
+            (
+                name.strip(),
+                email.strip().lower(),
+                password_hash,
+                role
+            )
+        )
+
+        return cursor.lastrowid
+
+
+def get_user_by_email(email: str):
+    """Get user details using email."""
+
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM users WHERE email = ?",
+            (email.strip().lower(),)
+        ).fetchone()
+
+        return dict(row) if row else None
+
 def save_analysis(
     user_id: int,
     job: Dict[str, Any],
