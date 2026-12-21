@@ -1,5 +1,5 @@
 
-"""Company verification agent - performs basic company detail checks."""
+"""Company verification agent - checks company-related signals."""
 
 import logging
 from typing import Any, Dict
@@ -7,25 +7,54 @@ from urllib.parse import urlparse
 
 from agents.state import JobState
 from utils.helpers import safe_node
+from utils.validators import is_valid_email, normalize_url
+
 
 logger = logging.getLogger(__name__)
 
 
-@safe_node("Company Verification", lambda exc: {
-    "company_result": {
-        "verified": False,
-        "status": "Verification unavailable",
-        "checks": [],
-        "warnings": ["Company verification could not be completed."]
+FREE_EMAIL_PROVIDERS = {
+    "gmail.com",
+    "yahoo.com",
+    "outlook.com",
+    "hotmail.com",
+    "proton.me",
+    "protonmail.com",
+    "icloud.com"
+}
+
+
+@safe_node(
+    "Company Verification",
+    lambda exc: {
+        "company_result": {
+            "verified": False,
+            "status": "Verification unavailable",
+            "checks": [],
+            "warnings": [
+                "Company checks could not be completed."
+            ]
+        }
     }
-})
-def company_verification_agent(state: JobState) -> Dict[str, Any]:
+)
+def company_verification_agent(
+    state: JobState
+) -> Dict[str, Any]:
+    """Evaluate basic company website and email signals."""
 
     job = state.get("job", {})
 
-    company_name = job.get("company_name", "").strip()
-    website = job.get("website", "").strip()
-    email = job.get("company_email", "").strip()
+    company_name = str(
+        job.get("company_name", "")
+    ).strip()
+
+    website = str(
+        job.get("website", "")
+    ).strip()
+
+    email = str(
+        job.get("company_email", "")
+    ).strip()
 
     checks = []
     warnings = []
@@ -33,56 +62,106 @@ def company_verification_agent(state: JobState) -> Dict[str, Any]:
     website_domain = ""
     email_domain = ""
 
-    # Check website format
-    if website:
-        try:
-            parsed = urlparse(website)
-
-            if (
-                parsed.scheme in ("http", "https")
-                and parsed.hostname
-            ):
-                website_domain = parsed.hostname.lower().removeprefix("www.")
-                checks.append("Website URL format is valid.")
-            else:
-                warnings.append("Website URL format is invalid.")
-
-        except ValueError:
-            warnings.append("Website URL could not be parsed.")
+    # Company name check
+    if company_name:
+        checks.append("Company name was provided.")
     else:
-        warnings.append("Company website was not provided.")
+        warnings.append("Company name is missing.")
 
-    # Check email format and domain
-    if email:
-        if "@" in email:
-            email_domain = email.rsplit("@", 1)[-1].lower()
+    # Website checks
+    normalized_website = normalize_url(website)
 
-            if "." not in email_domain or not email_domain:
-                warnings.append("Company email domain appears invalid.")
+    if website:
+        if normalized_website:
+            try:
+                parsed = urlparse(normalized_website)
 
-            elif website_domain and email_domain == website_domain:
-                checks.append("Email domain matches website domain.")
+                website_domain = (
+                    parsed.hostname or ""
+                ).lower().removeprefix("www.")
 
-            elif website_domain:
+                if website_domain:
+                    checks.append(
+                        "Company website URL format is valid."
+                    )
+                else:
+                    warnings.append(
+                        "Company website domain is invalid."
+                    )
+
+            except ValueError:
                 warnings.append(
-                    "Email domain does not match the company website."
+                    "Company website could not be parsed."
+                )
+        else:
+            warnings.append(
+                "Company website URL format is invalid."
+            )
+    else:
+        warnings.append(
+            "Company website was not provided."
+        )
+
+    # Email checks
+    if email:
+        if is_valid_email(email):
+            email_domain = email.rsplit(
+                "@", 1
+            )[-1].lower()
+
+            checks.append(
+                "Company email format is valid."
+            )
+
+            if email_domain in FREE_EMAIL_PROVIDERS:
+                warnings.append(
+                    "A free email provider is being used."
                 )
 
-            else:
-                checks.append("Company email address was provided.")
-        else:
-            warnings.append("Company email format is invalid.")
-    else:
-        warnings.append("Company email was not provided.")
+            if website_domain:
+                if email_domain == website_domain:
+                    checks.append(
+                        "Email domain matches website domain."
+                    )
+                else:
+                    warnings.append(
+                        "Email domain does not match website domain."
+                    )
 
+        else:
+            warnings.append(
+                "Company email format is invalid."
+            )
+    else:
+        warnings.append(
+            "Company email was not provided."
+        )
+
+    # Final result
     result = {
         "company_name": company_name,
         "website_provided": bool(website),
         "email_provided": bool(email),
+        "website_domain": website_domain,
+        "email_domain": email_domain,
         "verified": False,
         "checks": checks,
         "warnings": warnings,
-        "status": "Basic checks completed. Independent verification is required."
+        "status": (
+            "Basic company checks completed. "
+            "Independent verification is still required."
+        ),
+        "summary": (
+            f"Completed {len(checks)} basic checks "
+            f"and identified {len(warnings)} warning signals."
+        )
     }
 
-    return {"company_result": result}
+    logger.info(
+        "Company checks completed for %s",
+        company_name
+    )
+
+    return {
+        "company_result": result
+    }
