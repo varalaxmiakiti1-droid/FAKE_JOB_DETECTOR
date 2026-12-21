@@ -1,33 +1,20 @@
 
+"""User registration page."""
+
 import streamlit as st
-import re
-from validators import validate_password
-from database import create_user
+
+from auth.authentication import register_user
+from utils.helpers import go
 
 
-def register_page():
-
-    st.title("Create Your Account")
-    st.write("Register to use Fake Job Detector")
+def render() -> None:
+    st.title("📝 Create Your Account")
+    st.write("Register to use Fake Job Detector.")
 
     with st.form("register_form"):
-
-        username = st.text_input(
-            "Username",
-            placeholder="Enter your username"
-        )
-
-        email = st.text_input(
-            "Email",
-            placeholder="Enter your email address"
-        )
-
-        password = st.text_input(
-            "Password",
-            type="password",
-            help="At least 8 characters."
-        )
-
+        name = st.text_input("Full Name")
+        email = st.text_input("Email")
+        password = st.text_input("Password", type="password")
         confirm_password = st.text_input(
             "Confirm Password",
             type="password"
@@ -35,31 +22,21 @@ def register_page():
 
         submitted = st.form_submit_button(
             "Register",
+            type="primary",
             use_container_width=True
         )
 
-        if submitted:
+    if submitted:
+        success, message = register_user(
+            name, email, password, confirm_password
+        )
 
-            if not username or not email or not password or not confirm_password:
-                st.error("Please fill in all fields.")
+        if success:
+            st.success(message)
+            st.info("Please login with your new account.")
+            if st.button("Go to Login"):
+                go("login")
+        else:
+            st.error(message)
 
-            elif not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
-                st.error("Please enter a valid email address.")
-
-            elif password != confirm_password:
-                st.error("Passwords do not match.")
-
-            elif not validate_password(password):
-                st.error("Password must contain at least 8 characters.")
-
-            else:
-                try:
-                    result = create_user(username, email, password)
-
-                    if result:
-                        st.success("Registration successful! Please login.")
-                    else:
-                        st.error("Username or email already exists.")
-
-                except Exception as e:
-                    st.error(f"Registration failed: {e}")
+    st.caption("Already have an account? Go to Login.")
