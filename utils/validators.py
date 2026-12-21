@@ -18,14 +18,22 @@ EMPLOYMENT_TYPES = [
 
 def clean_text(value, max_length=5000):
     """Remove unsafe control characters and limit text length."""
+
     if not isinstance(value, str):
         return ""
-    value = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", value)
+
+    value = re.sub(
+        r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]",
+        "",
+        value
+    )
+
     return value.strip()[:max_length]
 
 
 def normalize_url(url):
     """Validate and normalize a website URL."""
+
     if not url:
         return ""
 
@@ -49,27 +57,39 @@ def normalize_url(url):
             return ""
 
         return url
+
     except ValueError:
         return ""
 
 
 def is_valid_email(email):
-    if not email:
+    """Check whether an email address has a valid format."""
+
+    if not isinstance(email, str) or not email:
         return False
 
     pattern = r"^[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}$"
+
     return bool(re.fullmatch(pattern, email.strip()))
 
 
 def validate_name(name):
-    return bool(name and len(name.strip()) >= 2)
+    """Validate user's name."""
+
+    name = clean_text(name, 100)
+
+    return len(name) >= 2
 
 
 def validate_password(password):
-    return bool(password and len(password) >= 8)
+    """Check minimum password length."""
+
+    return isinstance(password, str) and len(password) >= 8
 
 
 def validate_job_form(data):
+    """Validate and clean job information."""
+
     if not isinstance(data, dict):
         return {}, {"form": "Invalid job form data."}
 
@@ -85,13 +105,19 @@ def validate_job_form(data):
     }
 
     for field, label in required_fields.items():
-        value = clean_text(data.get(field, ""), 10000)
-        cleaned[field] = value
+        cleaned[field] = clean_text(data.get(field, ""), 10000)
 
-        if not value:
+        if not cleaned[field]:
             errors[field] = f"{label} is required."
 
-    for field in ["salary", "experience", "website", "company_email"]:
+    optional_fields = [
+        "salary",
+        "experience",
+        "website",
+        "company_email"
+    ]
+
+    for field in optional_fields:
         cleaned[field] = clean_text(data.get(field, ""), 500)
 
     if len(cleaned["company_name"]) > 120:
@@ -106,10 +132,18 @@ def validate_job_form(data):
     if cleaned["employment_type"] not in EMPLOYMENT_TYPES:
         errors["employment_type"] = "Invalid employment type."
 
-    if cleaned["website"] and not normalize_url(cleaned["website"]):
-        errors["website"] = "Invalid website URL."
+    if cleaned["website"]:
+        normalized = normalize_url(cleaned["website"])
 
-    if cleaned["company_email"] and not is_valid_email(cleaned["company_email"]):
+        if not normalized:
+            errors["website"] = "Invalid website URL."
+        else:
+            cleaned["website"] = normalized
+
+    if (
+        cleaned["company_email"]
+        and not is_valid_email(cleaned["company_email"])
+    ):
         errors["company_email"] = "Invalid company email."
 
     return cleaned, errors
