@@ -151,11 +151,10 @@ def final_decision_agent(state: JobState) -> Dict[str, Any]:
                 "category": "Job posting"
             })
 
-    # 4. Use the risk score calculated by risk_agent
+    # 4. Calculate risk score
     risk_score = risk_source.get("score")
 
     if not isinstance(risk_score, (int, float)):
-        # Fallback uses the same formula as risk_agent.
         fraud_points = min(
             len(indicators) * 8,
             config.FRAUD_CAP
@@ -168,20 +167,20 @@ def final_decision_agent(state: JobState) -> Dict[str, Any]:
 
         ml_points = config.ML_WEIGHT * fake_score
 
-        risk_score = fraud_points + company_points + ml_points
+        risk_score = (
+            fraud_points + company_points + ml_points
+        )
 
     risk_score = round(
         max(0.0, min(float(risk_score), 100.0)),
         2
     )
 
-    # 5. Determine risk level from the final score
+    # 5. Determine risk level
     if risk_score >= config.RISK_HIGH_MIN:
         risk_level = "High"
-
     elif risk_score >= config.RISK_MEDIUM_MIN:
         risk_level = "Medium"
-
     else:
         risk_level = "Low"
 
@@ -209,7 +208,6 @@ def final_decision_agent(state: JobState) -> Dict[str, Any]:
             "ML prediction is unavailable; assessment is limited."
         )
 
-    # Remove duplicate reasons
     reasons = list(dict.fromkeys(reasons))
 
     if not reasons:
